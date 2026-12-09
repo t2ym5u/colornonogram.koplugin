@@ -2,5 +2,5 @@ local _ = require("gettext")
 return {
     fullname    = _("Color Nonogram"),
     description = _("Colored picross / nonogram"),
-    version     = "1.7.0",
+    version     = "1.7.1",
 }
