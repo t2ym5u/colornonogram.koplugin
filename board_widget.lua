@@ -88,14 +88,20 @@ function ColorNonogramBoardWidget:init()
         end
     end
     cell = math.max(8, math.floor(cell))
+    -- The zoomed copy (common/board_zoom.lua) gets its cell size, and keeps
+    -- the clue strips as thin as on screen: clue_slot is the depth of one
+    -- clue across its strip (the cell size by default).
+    if self.cell_size then cell = self.cell_size end
+    local slot = self.clue_slot or cell
+    self.clue_slot = slot
     self.size      = cell * n
     self.cell_w    = cell
     self.cell_h    = cell
     self.cell_w_px = cell
     self.cell_h_px = cell
 
-    self.clue_w = max_row_clue_len * cell
-    self.clue_h = max_col_clue_len * cell
+    self.clue_w = max_row_clue_len * slot
+    self.clue_h = max_col_clue_len * slot
 
     local total_w = self.clue_w + self.size
     local total_h = self.clue_h + self.size
@@ -109,12 +115,12 @@ function ColorNonogramBoardWidget:init()
     -- scales its size by DPI, so measure rather than derive it from pixels;
     -- measure unbounded, since sizeUtf8Text truncates at its width argument.
     local sample = tostring(n):gsub("%d", "8")
-    local lo, hi, best = 6, math.max(6, cell), 6
+    local lo, hi, best = 6, math.max(6, slot), 6
     while lo <= hi do
         local mid  = math.floor((lo + hi) / 2)
         local face = Font:getFace("cfont", mid)
         local m    = RenderText:sizeUtf8Text(0, math.huge, face, sample, true, false)
-        if m.x <= cell * 0.8 and (m.y_top + m.y_bottom) <= cell * 0.6 then
+        if m.x <= slot * 0.8 and (m.y_top + m.y_bottom) <= slot * 0.6 then
             best, lo = mid, mid + 1
         else
             hi = mid - 1
@@ -171,6 +177,7 @@ function ColorNonogramBoardWidget:paintTo(bb, x, y)
     local n      = board.n
     local cw     = self.cell_w
     local ch     = self.cell_h
+    local sl     = self.clue_slot or cw
     local ox     = x + self.grid_ox
     local oy     = y + self.grid_oy
     local gsize  = self.size
@@ -208,17 +215,17 @@ function ColorNonogramBoardWidget:paintTo(bb, x, y)
         for i = 1, num do
             local entry           = clue[i]
             local slot_from_bottom = num - i
-            local slot_y = y + self.clue_h - math.floor((slot_from_bottom + 1) * ch)
+            local slot_y = y + self.clue_h - math.floor((slot_from_bottom + 1) * sl)
             if slot_y < y then slot_y = y end
             if entry.color and entry.color > 0 then
-                drawClueEntry(col_x, slot_y, math.ceil(cw), math.ceil(ch),
+                drawClueEntry(col_x, slot_y, math.ceil(cw), math.ceil(sl),
                               entry.color, entry.len)
             else
                 -- Empty clue: just a dash
                 local txt = "-"
                 local m   = RenderText:sizeUtf8Text(0, math.huge, face, txt, true, false)
                 local tx  = col_x + math.floor((cw - m.x) / 2)
-                local ty  = slot_y + math.floor((ch - (m.y_bottom - m.y_top)) / 2)
+                local ty  = slot_y + math.floor((sl - (m.y_bottom - m.y_top)) / 2)
                 RenderText:renderUtf8Text(bb, tx, ty, face, txt, true, false, clue_tc)
             end
         end
@@ -232,15 +239,15 @@ function ColorNonogramBoardWidget:paintTo(bb, x, y)
         for i = 1, num do
             local entry           = clue[i]
             local slot_from_right = num - i
-            local slot_x = x + self.clue_w - math.floor((slot_from_right + 1) * cw)
+            local slot_x = x + self.clue_w - math.floor((slot_from_right + 1) * sl)
             if slot_x < x then slot_x = x end
             if entry.color and entry.color > 0 then
-                drawClueEntry(slot_x, row_y, math.ceil(cw), math.ceil(ch),
+                drawClueEntry(slot_x, row_y, math.ceil(sl), math.ceil(ch),
                               entry.color, entry.len)
             else
                 local txt = "-"
                 local m   = RenderText:sizeUtf8Text(0, math.huge, face, txt, true, false)
-                local tx  = slot_x + math.floor((cw - m.x) / 2)
+                local tx  = slot_x + math.floor((sl - m.x) / 2)
                 local ty  = row_y + math.floor((ch - (m.y_bottom - m.y_top)) / 2)
                 RenderText:renderUtf8Text(bb, tx, ty, face, txt, true, false, clue_tc)
             end
@@ -269,8 +276,8 @@ function ColorNonogramBoardWidget:paintTo(bb, x, y)
     end
 
     -- Grid lines for main area
-    local thin_line  = 1
-    local thick_line = math.max(2, math.floor(math.min(cw, ch) / 10))
+    local thin_line  = self:lineWidth(1)
+    local thick_line = self:lineWidth(math.max(2, math.floor(math.min(cw, ch) / 10)))
     for i = 0, n do
         local lw = (i == 0 or i == n) and thick_line or thin_line
         -- The closing line sits inside the grid so it doesn't spill past

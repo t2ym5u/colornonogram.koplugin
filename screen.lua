@@ -19,6 +19,7 @@ local _               = require("i18n")
 local T               = require("ffi/util").template
 
 local ScreenBase                = require("screen_base")
+local BoardZoom                 = require("board_zoom")
 local MenuHelper                = require("menu_helper")
 local GenProgress               = require("gen_progress")
 local ColorNonogramBoard        = lrequire("board")
@@ -105,12 +106,32 @@ function ColorNonogramScreen:buildLayout()
     local frame_pad   = Size.padding.large
     local frame_extra = 2 * frame_pad
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = ColorNonogramBoardWidget:new{
-        board        = self.board,
-        max_width    = budget_w - frame_extra,
-        max_height   = budget_h - frame_extra,
-        onCellTap_cb = function(r, c) self:onCellTap(r, c) end,
-    }
+    -- The zoomed copy (scale > 1) has larger cells and clue strips as thin
+    -- as the board on screen, which stay in view (frozen) while the grid
+    -- moves under them.
+    local cell1
+    local function makeWidget(scale)
+        return ColorNonogramBoardWidget:new{
+            board        = self.board,
+            max_width    = budget_w - frame_extra,
+            max_height   = budget_h - frame_extra,
+            cell_size    = cell1 and math.floor(cell1 * scale) or nil,
+            clue_slot    = cell1,
+            onCellTap_cb = function(r, c) self:onCellTap(r, c) end,
+        }
+    end
+    self.board_widget = makeWidget(1)
+    cell1 = self.board_widget.cell_w
+    -- The clue strips leave the grid cells under 7 mm.
+    BoardZoom.attach(self, self.board_widget, {
+        cell   = self.board_widget.cell_w,
+        build  = makeWidget,
+        frozen = function(big) return big.clue_w, big.clue_h end,
+        locate = function(big, r, c)
+            return big.grid_ox + (c - 1) * big.cell_w, big.grid_oy + (r - 1) * big.cell_h,
+                big.cell_w, big.cell_h
+        end,
+    })
     local board_frame = FrameContainer:new{
         padding    = frame_pad,
         margin     = 0,
@@ -162,6 +183,7 @@ function ColorNonogramScreen:onClear()
 end
 
 function ColorNonogramScreen:onReveal()
+    self.board.records_revealed = true -- not a solve (solveRecord)
     self.board:reveal()
     self.board_widget:refresh()
     self.plugin:saveState(self.board:serialize())
@@ -239,6 +261,15 @@ function ColorNonogramScreen:updateStatus(msg)
     ScreenBase.updateStatus(self, status)
     -- Every move, hint, undo and reveal ends here, so the bar follows the board.
     self:refreshActionBar()
+end
+
+-- Records (game-common's puzzle_stats.lua): nil until the player solves the
+-- puzzle. No clock: counts only. A hint keeps it out of the records, and
+-- so does "Show solution", which fills the grid (board.records_revealed).
+function ColorNonogramScreen:solveRecord()
+    local b = self.board
+    if not b:isWon() then return nil end
+    return { size = T("%1×%1", b.n), level = b.difficulty, assisted = b.records_revealed or nil }
 end
 
 -- Show solution copies the solution in, so it ends the round too.
